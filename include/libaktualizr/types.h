@@ -4,7 +4,10 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <iosfwd>
+#include <string>
 #include <unordered_map>
+#include <utility>
 
 #include <boost/filesystem/path.hpp>
 
@@ -51,60 +54,55 @@ class BasedPath {
 
 }  // namespace utils
 
-// Keep these in sync with AKIpUptaneKeyType ASN.1 definitions.
-enum class KeyType {
-  kED25519 = 0,
-  kFirstKnown = kED25519,
-  kRSA2048,
-  kRSA3072,
-  kRSA4096,
-  kLastKnown = kRSA4096,
-  kUnknown = 0xff
+/**
+ * The type of an Uptane key, identified by name.
+ *
+ * The name is the OpenSSL algorithm name in upper case ("ED25519", "ML-DSA-65", "SLH-DSA-SHA2-128S"), except for
+ * RSA, whose name includes the key size ("RSA2048") so that keys can be generated from it, and ECDSA on P-256
+ * ("ECPRIME256V1"). Any name is accepted; whether keys of that type can be generated or used depends on the
+ * OpenSSL providers available at runtime.
+ */
+class KeyType {
+ public:
+  static const KeyType kED25519;
+  static const KeyType kRSA2048;
+  static const KeyType kRSA3072;
+  static const KeyType kRSA4096;
+  static const KeyType kUnknown;
+
+  KeyType() = default;  // unknown
+
+  /** Parses a key type name, case-insensitive; quotes are ignored. Empty or "unknown" gives kUnknown. */
+  static KeyType FromName(const std::string &name);
+
+  /** Canonical name, e.g. "RSA2048" or "ML-DSA-65"; empty for an unknown key type. */
+  const std::string &Name() const { return name_; }
+  bool IsKnown() const { return !name_.empty(); }
+  bool IsRsa() const;
+  /** Key size for RSA key types, 0 otherwise. */
+  int RsaBits() const;
+
+  /** The "keytype" written to Uptane metadata and ECU registration, e.g. "RSA" or "ED25519". */
+  std::string TufKeytype() const;
+  /** The signature "method" used with keys of this type, e.g. "rsassa-pss-sha256", "ed25519", "ml-dsa-65". */
+  std::string Method() const;
+
+  bool operator==(const KeyType &rhs) const { return name_ == rhs.name_; }
+  bool operator!=(const KeyType &rhs) const { return name_ != rhs.name_; }
+
+ private:
+  explicit KeyType(std::string name) : name_(std::move(name)) {}
+  std::string name_;
 };
 
-inline std::ostream &operator<<(std::ostream &os, const KeyType kt) {
-  std::string kt_str;
-  switch (kt) {
-    case KeyType::kRSA2048:
-      kt_str = "RSA2048";
-      break;
-    case KeyType::kRSA3072:
-      kt_str = "RSA3072";
-      break;
-    case KeyType::kRSA4096:
-      kt_str = "RSA4096";
-      break;
-    case KeyType::kED25519:
-      kt_str = "ED25519";
-      break;
-    default:
-      kt_str = "unknown";
-      break;
-  }
-  os << '"' << kt_str << '"';
-  return os;
-}
+inline const KeyType KeyType::kED25519{"ED25519"};
+inline const KeyType KeyType::kRSA2048{"RSA2048"};
+inline const KeyType KeyType::kRSA3072{"RSA3072"};
+inline const KeyType KeyType::kRSA4096{"RSA4096"};
+inline const KeyType KeyType::kUnknown{};
 
-inline std::istream &operator>>(std::istream &is, KeyType &kt) {
-  std::string kt_str;
-
-  is >> kt_str;
-  std::transform(kt_str.begin(), kt_str.end(), kt_str.begin(), ::toupper);
-  kt_str.erase(std::remove(kt_str.begin(), kt_str.end(), '"'), kt_str.end());
-
-  if (kt_str == "RSA2048") {
-    kt = KeyType::kRSA2048;
-  } else if (kt_str == "RSA3072") {
-    kt = KeyType::kRSA3072;
-  } else if (kt_str == "RSA4096") {
-    kt = KeyType::kRSA4096;
-  } else if (kt_str == "ED25519") {
-    kt = KeyType::kED25519;
-  } else {
-    kt = KeyType::kUnknown;
-  }
-  return is;
-}
+std::ostream &operator<<(std::ostream &os, const KeyType &kt);
+std::istream &operator>>(std::istream &is, KeyType &kt);
 
 enum class CryptoSource { kFile = 0, kPkcs11 };
 

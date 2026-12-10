@@ -93,18 +93,7 @@ template <>
 inline void CopyFromConfig(KeyType& dest, const std::string& option_name, const boost::property_tree::ptree& pt) {
   boost::optional<std::string> value = pt.get_optional<std::string>(option_name);
   if (value.is_initialized()) {
-    std::string key_type{StripQuotesFromStrings(value.get())};
-    if (key_type == "RSA2048") {
-      dest = KeyType::kRSA2048;
-    } else if (key_type == "RSA3072") {
-      dest = KeyType::kRSA3072;
-    } else if (key_type == "RSA4096") {
-      dest = KeyType::kRSA4096;
-    } else if (key_type == "ED25519") {
-      dest = KeyType::kED25519;
-    } else {
-      dest = KeyType::kUnknown;
-    }
+    dest = KeyType::FromName(StripQuotesFromStrings(value.get()));
   }
 }
 

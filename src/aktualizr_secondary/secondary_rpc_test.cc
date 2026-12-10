@@ -136,7 +136,7 @@ class SecondaryMock : public MsgDispatcher {
 
     SetString(&info_resp->ecuSerial, serial_.ToString());
     SetString(&info_resp->hwId, hdw_id_.ToString());
-    info_resp->keyType = static_cast<AKIpUptaneKeyType_t>(pub_key_.Type());
+    SetString(&info_resp->keyType, pub_key_.Type().Name());
     SetString(&info_resp->key, pub_key_.Value());
 
     return ReturnCode::kOk;

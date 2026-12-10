@@ -36,6 +36,13 @@ TEST(config, TomlEmpty) {
   EXPECT_EQ(conf.uptane.polling_sec, 10U);
 }
 
+/* Any key type name is accepted in the configuration. */
+TEST(config, TomlPostQuantumKeyType) {
+  Config conf;
+  conf.updateFromTomlString("[uptane]\nkey_type = \"ML-DSA-65\"\n");
+  EXPECT_EQ(conf.uptane.key_type, KeyType::FromName("ML-DSA-65"));
+}
+
 TEST(config, TomlInt) {
   Config conf;
   conf.updateFromTomlString("[uptane]\nkey_type = \"ED25519\"\npolling_sec = 99\n");

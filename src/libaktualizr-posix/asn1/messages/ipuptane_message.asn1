@@ -1,13 +1,4 @@
 IpUptane DEFINITIONS ::= BEGIN
-  -- Keep these in sync with KeyType in types.h.
-  -- However, this is missing kRSA3072.
-  AKIpUptaneKeyType ::= ENUMERATED {
-    ed25519(0),
-    rsa2048(1),
-    rsa4096(2),
-    unknownKey(255),
-    ...
-  }
 
   -- Deprecated (v1).
   AKInstallationResult ::= ENUMERATED {
@@ -71,7 +62,8 @@ IpUptane DEFINITIONS ::= BEGIN
   AKGetInfoRespMes ::= SEQUENCE {
     ecuSerial UTF8String,
     hwId UTF8String,
-    keyType AKIpUptaneKeyType,
+    -- KeyType name as in types.h, e.g. "ED25519", "RSA2048", "ML-DSA-65".
+    keyType UTF8String,
     key OCTET STRING,
     ...
   }

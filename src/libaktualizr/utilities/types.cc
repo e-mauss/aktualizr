@@ -1,10 +1,69 @@
+#include <algorithm>
 #include <array>
+#include <cctype>
+#include <istream>
+#include <ostream>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
 
 #include "libaktualizr/types.h"
 #include "utilities/utils.h"
+
+KeyType KeyType::FromName(const std::string &name) {
+  std::string upper = name;
+  upper.erase(std::remove(upper.begin(), upper.end(), '"'), upper.end());
+  std::transform(upper.begin(), upper.end(), upper.begin(), [](unsigned char c) { return std::toupper(c); });
+  if (upper.empty() || upper == "UNKNOWN") {
+    return kUnknown;
+  }
+  return KeyType(upper);
+}
+
+bool KeyType::IsRsa() const { return RsaBits() > 0; }
+
+int KeyType::RsaBits() const {
+  if (name_.size() <= 3 || name_.compare(0, 3, "RSA") != 0) {
+    return 0;
+  }
+  const std::string bits = name_.substr(3);
+  if (!std::all_of(bits.begin(), bits.end(), [](unsigned char c) { return std::isdigit(c); }) || bits.size() > 5) {
+    return 0;
+  }
+  return std::stoi(bits);
+}
+
+std::string KeyType::TufKeytype() const {
+  if (IsRsa()) {
+    return "RSA";
+  }
+  return name_;
+}
+
+std::string KeyType::Method() const {
+  // Must match the signature schemes the server uses for these key types (ota-tuf "scheme").
+  if (IsRsa()) {
+    return "rsassa-pss-sha256";
+  }
+  if (name_ == "ECPRIME256V1") {
+    return "ecPrime256v1";
+  }
+  std::string lower = name_;
+  std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return std::tolower(c); });
+  return lower;
+}
+
+std::ostream &operator<<(std::ostream &os, const KeyType &kt) {
+  os << '"' << (kt.IsKnown() ? kt.Name() : std::string("unknown")) << '"';
+  return os;
+}
+
+std::istream &operator>>(std::istream &is, KeyType &kt) {
+  std::string name;
+  is >> name;
+  kt = KeyType::FromName(name);
+  return is;
+}
 
 std::ostream &operator<<(std::ostream &os, const StorageType stype) {
   std::string stype_str;

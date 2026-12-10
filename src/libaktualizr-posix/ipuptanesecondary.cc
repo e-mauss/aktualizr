@@ -52,7 +52,7 @@ SecondaryInterface::Ptr IpUptaneSecondary::create(const std::string& address, un
   EcuSerial serial = EcuSerial(ToString(r->ecuSerial));
   HardwareIdentifier hw_id = HardwareIdentifier(ToString(r->hwId));
   std::string key = ToString(r->key);
-  auto type = static_cast<KeyType>(r->keyType);
+  KeyType type = KeyType::FromName(ToString(r->keyType));
   PublicKey pub_key = PublicKey(key, type);
 
   LOG_INFO << "Got ECU information from IP Secondary: "

@@ -282,17 +282,12 @@ Json::Value KeyManager::signTuf(const Json::Value &in_data) const {
       Crypto::Sign(config_.uptane_key_type, crypto_engine, private_key, Utils::jsonToCanonicalStr(in_data)));
 
   Json::Value signature;
-  switch (config_.uptane_key_type) {
-    case KeyType::kRSA2048:
-    case KeyType::kRSA3072:
-    case KeyType::kRSA4096:
-      signature["method"] = "rsassa-pss";
-      break;
-    case KeyType::kED25519:
-      signature["method"] = "ed25519";
-      break;
-    default:
-      throw std::runtime_error("Unknown key type");
+  if (config_.uptane_key_type.IsRsa()) {
+    signature["method"] = "rsassa-pss";
+  } else if (config_.uptane_key_type == KeyType::kED25519) {
+    signature["method"] = "ed25519";
+  } else {
+    throw std::runtime_error("Unknown key type");
   }
   signature["sig"] = b64sig;
 

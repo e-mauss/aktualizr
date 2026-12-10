@@ -272,7 +272,7 @@ MsgHandler::ReturnCode AktualizrSecondary::getInfoHdlr(Asn1Message& in_msg, Asn1
 
   SetString(&info_resp->ecuSerial, serial().ToString());
   SetString(&info_resp->hwId, hwID().ToString());
-  info_resp->keyType = static_cast<AKIpUptaneKeyType_t>(publicKey().Type());
+  SetString(&info_resp->keyType, publicKey().Type().Name());
   SetString(&info_resp->key, publicKey().Value());
 
   return ReturnCode::kOk;

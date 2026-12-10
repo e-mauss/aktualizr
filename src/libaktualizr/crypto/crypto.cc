@@ -81,19 +81,14 @@ PublicKey::PublicKey(const std::string &value, KeyType type) : value_(value), ty
 bool PublicKey::VerifySignature(const std::string &signature, const std::string &message) const {
   std::string keytype;
   std::string method;
-  switch (type_) {
-    case KeyType::kED25519:
-      keytype = "ed25519";
-      method = "ed25519";
-      break;
-    case KeyType::kRSA2048:
-    case KeyType::kRSA3072:
-    case KeyType::kRSA4096:
-      keytype = "rsa";
-      method = "rsassa-pss-sha256";
-      break;
-    default:
-      return false;
+  if (type_ == KeyType::kED25519) {
+    keytype = "ed25519";
+    method = "ed25519";
+  } else if (type_.IsRsa()) {
+    keytype = "rsa";
+    method = "rsassa-pss-sha256";
+  } else {
+    return false;
   }
   const std::optional<TufPublicKey> key = TufPublicKey::Parse(keytype, value_);
   return key && key->Verify(method, signature, message) == TufPublicKey::VerifyResult::kValid;
@@ -102,20 +97,14 @@ bool PublicKey::VerifySignature(const std::string &signature, const std::string 
 bool PublicKey::operator==(const PublicKey &rhs) const { return value_ == rhs.value_ && type_ == rhs.type_; }
 Json::Value PublicKey::ToUptane() const {
   Json::Value res;
-  switch (type_) {
-    case KeyType::kRSA2048:
-    case KeyType::kRSA3072:
-    case KeyType::kRSA4096:
-      res["keytype"] = "RSA";
-      break;
-    case KeyType::kED25519:
-      res["keytype"] = "ED25519";
-      break;
-    case KeyType::kUnknown:
-      res["keytype"] = "unknown";
-      break;
-    default:
-      throw std::range_error("Unknown key type in PublicKey::ToUptane");
+  if (type_.IsRsa()) {
+    res["keytype"] = "RSA";
+  } else if (type_ == KeyType::kED25519) {
+    res["keytype"] = "ED25519";
+  } else if (type_ == KeyType::kUnknown) {
+    res["keytype"] = "unknown";
+  } else {
+    throw std::range_error("Unknown key type in PublicKey::ToUptane");
   }
   res["keyval"]["public"] = value_;
   return res;
@@ -314,22 +303,10 @@ std::string Crypto::extractSubjectCN(const std::string &cert) {
 }
 
 StructGuard<EVP_PKEY> Crypto::generateRSAKeyPairEVP(KeyType key_type) {
-  int bits;
-  switch (key_type) {
-    case KeyType::kRSA2048:
-      bits = 2048;
-      break;
-    case KeyType::kRSA3072:
-      bits = 3072;
-      break;
-    case KeyType::kRSA4096:
-      bits = 4096;
-      break;
-    default:
-      return {nullptr, EVP_PKEY_free};
+  if (!key_type.IsRsa()) {
+    return {nullptr, EVP_PKEY_free};
   }
-
-  return Crypto::generateRSAKeyPairEVP(bits);
+  return Crypto::generateRSAKeyPairEVP(key_type.RsaBits());
 }
 
 StructGuard<EVP_PKEY> Crypto::generateRSAKeyPairEVP(const int bits) {
@@ -430,16 +407,7 @@ bool Crypto::generateKeyPair(KeyType key_type, std::string *public_key, std::str
   return Crypto::generateRSAKeyPair(key_type, public_key, private_key);
 }
 
-bool Crypto::IsRsaKeyType(KeyType type) {
-  switch (type) {
-    case KeyType::kRSA2048:
-    case KeyType::kRSA3072:
-    case KeyType::kRSA4096:
-      return true;
-    default:
-      return false;
-  }
-}
+bool Crypto::IsRsaKeyType(KeyType type) { return type.IsRsa(); }
 
 KeyType Crypto::IdentifyRSAKeyType(const std::string &public_key_pem) {
   StructGuard<BIO> bufio(BIO_new_mem_buf(reinterpret_cast<const void *>(public_key_pem.c_str()),
