@@ -36,7 +36,6 @@ if (BUILD_SOTA_TOOLS)
             ${LibArchive_LIBRARIES}
             ${CURL_LIBRARIES}
             ${OPENSSL_LIBRARIES}
-            ${sodium_LIBRARY_RELEASE}
             ${GLIB2_LIBRARIES}
             ${LIBOSTREE_LIBRARIES})
 

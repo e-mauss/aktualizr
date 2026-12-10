@@ -114,7 +114,6 @@ target_link_libraries(your-app boost_system)
 target_link_libraries(your-app boost_thread)
 target_link_libraries(your-app crypto)
 target_link_libraries(your-app curl)
-target_link_libraries(your-app sodium)
 target_link_libraries(your-app sqlite3)
 target_link_libraries(your-app ssl)
 

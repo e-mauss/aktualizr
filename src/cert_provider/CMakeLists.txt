@@ -20,7 +20,6 @@ target_link_libraries(aktualizr-cert-provider
     ${LIBP11_LIBRARIES}
     ${CURL_LIBRARIES}
     ${OPENSSL_LIBRARIES}
-    ${sodium_LIBRARY_RELEASE}
     )
 
 add_dependencies(build_tests aktualizr-cert-provider)

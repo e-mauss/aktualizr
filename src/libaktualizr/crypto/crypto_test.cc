@@ -8,6 +8,7 @@
 
 #include <json/json.h>
 #include <boost/algorithm/hex.hpp>
+#include <boost/algorithm/string/case_conv.hpp>
 #include <boost/filesystem/operations.hpp>  // exists
 #include <boost/filesystem/path.hpp>
 #include <boost/filesystem/path_traits.hpp>
@@ -309,6 +310,29 @@ TEST(crypto, publicKeyTypeMismatch) {
   std::string private_key;
   ASSERT_TRUE(Crypto::generateKeyPair(KeyType::kED25519, &public_key, &private_key));
   EXPECT_THROW(PublicKey(public_key, KeyType::kRSA2048), std::logic_error);
+}
+
+/* Hashing goes through EVP; check against the FIPS 180-2 "abc" vectors, in one go and in parts. */
+TEST(crypto, hashes) {
+  const std::string sha256_abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+  const std::string sha512_abc =
+      "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e"
+      "2a9ac94fa54ca49f";
+  EXPECT_EQ(Crypto::sha256digestHex("abc"), sha256_abc);
+  EXPECT_EQ(Crypto::sha512digestHex("abc"), sha512_abc);
+
+  for (Hash::Type type : {Hash::Type::kSha256, Hash::Type::kSha512}) {
+    const std::string expected = type == Hash::Type::kSha256 ? sha256_abc : sha512_abc;
+    auto hasher = MultiPartHasher::create(type);
+    hasher->update(reinterpret_cast<const unsigned char *>("ab"), 2);
+    hasher->update(reinterpret_cast<const unsigned char *>("c"), 1);
+    EXPECT_EQ(hasher->getHash(), Hash(type, expected));
+    // Reading the digest doesn't consume it.
+    EXPECT_EQ(boost::algorithm::to_lower_copy(hasher->getHexDigest()), expected);
+    hasher->reset();
+    hasher->update(reinterpret_cast<const unsigned char *>("abc"), 3);
+    EXPECT_EQ(boost::algorithm::to_lower_copy(hasher->getHexDigest()), expected);
+  }
 }
 
 TEST(crypto, roundTripViaJson) {

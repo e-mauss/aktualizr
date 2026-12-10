@@ -81,7 +81,6 @@ find_package(CURL REQUIRED)
 find_package(OpenSSL 3.0 REQUIRED)
 find_package(Threads REQUIRED)
 find_package(LibArchive REQUIRED)
-find_package(sodium REQUIRED)
 find_package(SQLite3 REQUIRED)
 find_package(Git)
 find_package(Asn1c REQUIRED)
@@ -325,7 +324,6 @@ include_directories(SYSTEM ${Boost_INCLUDE_DIR})
 include_directories(SYSTEM ${LIBOSTREE_INCLUDE_DIRS})
 include_directories(SYSTEM ${SQLITE3_INCLUDE_DIRS})
 include_directories(SYSTEM ${LIBP11_INCLUDE_DIR})
-include_directories(SYSTEM ${sodium_INCLUDE_DIR})
 include_directories(SYSTEM ${OPENSSL_INCLUDE_DIR})
 include_directories(SYSTEM ${CURL_INCLUDE_DIR})
 include_directories(SYSTEM ${LibArchive_INCLUDE_DIR})
@@ -367,7 +365,6 @@ set (AKTUALIZR_EXTERNAL_LIBS
     ${CURL_LIBRARIES}
     ${OPENSSL_LIBRARIES}
     Threads::Threads
-    ${sodium_LIBRARY_RELEASE}
     ${LIBOSTREE_LIBRARIES}
     ${SQLITE3_LIBRARIES}
     ${LibArchive_LIBRARIES}

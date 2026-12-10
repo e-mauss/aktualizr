@@ -1,7 +1,6 @@
 #include <chrono>
 #include <fstream>
 
-#include <sodium.h>
 
 #include "libaktualizr/aktualizr.h"
 #include "libaktualizr/events.h"
@@ -17,10 +16,6 @@ Aktualizr::Aktualizr(const Config &config)
 Aktualizr::Aktualizr(Config config, std::shared_ptr<INvStorage> storage_in,
                      const std::shared_ptr<HttpInterface> &http_in)
     : config_{std::move(config)}, sig_{new event::Channel()}, api_queue_{new api::CommandQueue()} {
-  if (sodium_init() == -1) {  // Note that sodium_init doesn't require a matching 'sodium_deinit'
-    throw std::runtime_error("Unable to initialize libsodium");
-  }
-
   storage_ = std::move(storage_in);
   storage_->importData(config_.import);
 

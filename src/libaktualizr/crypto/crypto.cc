@@ -10,7 +10,6 @@
 #include <openssl/evp.h>
 #include <openssl/pkcs12.h>
 #include <openssl/rsa.h>
-#include <sodium.h>
 #include <boost/algorithm/hex.hpp>
 #include <boost/algorithm/string.hpp>
 #include <boost/algorithm/string/case_conv.hpp>
@@ -88,21 +87,24 @@ std::string PublicKey::KeyId() const {
   return key ? key->KeyId() : std::string();
 }
 
-std::string Crypto::sha256digest(const std::string &text) {
-  std::array<unsigned char, crypto_hash_sha256_BYTES> sha256_hash{};
-  crypto_hash_sha256(sha256_hash.data(), reinterpret_cast<const unsigned char *>(text.c_str()), text.size());
-  return std::string(reinterpret_cast<char *>(sha256_hash.data()), crypto_hash_sha256_BYTES);
+namespace {
+std::string EvpDigest(const char *name, const std::string &text) {
+  std::array<unsigned char, EVP_MAX_MD_SIZE> md{};
+  unsigned int len = 0;
+  if (EVP_Digest(text.data(), text.size(), md.data(), &len, EVP_get_digestbyname(name), nullptr) != 1) {
+    throw std::runtime_error(std::string("EVP_Digest failed for ") + name);
+  }
+  return std::string(reinterpret_cast<char *>(md.data()), len);
 }
+}  // namespace
+
+std::string Crypto::sha256digest(const std::string &text) { return EvpDigest("SHA256", text); }
 
 std::string Crypto::sha256digestHex(const std::string &text) {
   return boost::algorithm::to_lower_copy(boost::algorithm::hex(sha256digest(text)));
 }
 
-std::string Crypto::sha512digest(const std::string &text) {
-  std::array<unsigned char, crypto_hash_sha512_BYTES> sha512_hash{};
-  crypto_hash_sha512(sha512_hash.data(), reinterpret_cast<const unsigned char *>(text.c_str()), text.size());
-  return std::string(reinterpret_cast<char *>(sha512_hash.data()), crypto_hash_sha512_BYTES);
-}
+std::string Crypto::sha512digest(const std::string &text) { return EvpDigest("SHA512", text); }
 
 std::string Crypto::sha512digestHex(const std::string &text) {
   return boost::algorithm::to_lower_copy(boost::algorithm::hex(sha512digest(text)));
@@ -536,16 +538,36 @@ MultiPartHasher::Ptr MultiPartHasher::create(Hash::Type hash_type) {
   }
 }
 
-std::string MultiPartSHA512Hasher::getHexDigest() {
-  std::array<unsigned char, crypto_hash_sha512_BYTES> sha512_hash{};
-  crypto_hash_sha512_final(&state_, sha512_hash.data());
-  return boost::algorithm::hex(std::string(reinterpret_cast<char *>(sha512_hash.data()), crypto_hash_sha512_BYTES));
+MultiPartEvpHasher::MultiPartEvpHasher(const char *digest_name, Hash::Type hash_type)
+    : md_(EVP_get_digestbyname(digest_name)), hash_type_(hash_type), ctx_(EVP_MD_CTX_new(), EVP_MD_CTX_free) {
+  if (md_ == nullptr || ctx_ == nullptr) {
+    throw std::runtime_error(std::string("Could not create hasher for ") + digest_name);
+  }
+  reset();
 }
 
-std::string MultiPartSHA256Hasher::getHexDigest() {
-  std::array<unsigned char, crypto_hash_sha256_BYTES> sha256_hash{};
-  crypto_hash_sha256_final(&state_, sha256_hash.data());
-  return boost::algorithm::hex(std::string(reinterpret_cast<char *>(sha256_hash.data()), crypto_hash_sha256_BYTES));
+void MultiPartEvpHasher::update(const unsigned char *part, uint64_t size) {
+  if (EVP_DigestUpdate(ctx_.get(), part, size) != 1) {
+    throw std::runtime_error("EVP_DigestUpdate failed");
+  }
+}
+
+void MultiPartEvpHasher::reset() {
+  if (EVP_DigestInit_ex(ctx_.get(), md_, nullptr) != 1) {
+    throw std::runtime_error("EVP_DigestInit_ex failed");
+  }
+}
+
+std::string MultiPartEvpHasher::getHexDigest() {
+  // Finalize a copy, so the digest can be read more than once and hashing can go on.
+  StructGuard<EVP_MD_CTX> copy(EVP_MD_CTX_new(), EVP_MD_CTX_free);
+  std::array<unsigned char, EVP_MAX_MD_SIZE> md{};
+  unsigned int len = 0;
+  if (copy == nullptr || EVP_MD_CTX_copy_ex(copy.get(), ctx_.get()) != 1 ||
+      EVP_DigestFinal_ex(copy.get(), md.data(), &len) != 1) {
+    throw std::runtime_error("EVP_DigestFinal_ex failed");
+  }
+  return boost::algorithm::hex(std::string(reinterpret_cast<char *>(md.data()), len));
 }
 
 Hash Hash::generate(Type type, const std::string &data) {

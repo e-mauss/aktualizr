@@ -36,7 +36,6 @@ RUN apt-get update && apt-get -y install -\
   libgtest-dev \
   libostree-dev \
   libp11-dev \
-  libsodium-dev \
   libsqlite3-dev \
   libssl-dev \
   libtool \

@@ -2,8 +2,6 @@
 #define CRYPTO_H_
 
 #include <openssl/ossl_typ.h>           // for X509, BIO, ENGINE, EVP_PKEY
-#include <sodium/crypto_hash_sha256.h>  // for crypto_hash_sha256_init, cryp...
-#include <sodium/crypto_hash_sha512.h>  // for crypto_hash_sha512_init, cryp...
 
 #include <algorithm>  // for copy
 #include <array>      // for array
@@ -42,39 +40,34 @@ class MultiPartHasher {
   virtual Hash getHash() = 0;
 };
 
-class MultiPartSHA512Hasher : public MultiPartHasher {
+/** Incremental hashing with an OpenSSL message digest. */
+class MultiPartEvpHasher : public MultiPartHasher {
  public:
-  MultiPartSHA512Hasher() { crypto_hash_sha512_init(&state_); }
-  ~MultiPartSHA512Hasher() override = default;
-  MultiPartSHA512Hasher(const MultiPartSHA512Hasher &) = delete;
-  MultiPartSHA512Hasher(MultiPartSHA512Hasher &&) = delete;
-  MultiPartSHA512Hasher &operator=(const MultiPartSHA512Hasher &) = delete;
-  MultiPartSHA512Hasher &operator=(MultiPartSHA512Hasher &&) = delete;
-  void update(const unsigned char *part, uint64_t size) override { crypto_hash_sha512_update(&state_, part, size); }
-  void reset() override { crypto_hash_sha512_init(&state_); }
+  MultiPartEvpHasher(const char *digest_name, Hash::Type hash_type);
+  ~MultiPartEvpHasher() override = default;
+  MultiPartEvpHasher(const MultiPartEvpHasher &) = delete;
+  MultiPartEvpHasher(MultiPartEvpHasher &&) = delete;
+  MultiPartEvpHasher &operator=(const MultiPartEvpHasher &) = delete;
+  MultiPartEvpHasher &operator=(MultiPartEvpHasher &&) = delete;
+  void update(const unsigned char *part, uint64_t size) override;
+  void reset() override;
   std::string getHexDigest() override;
-  Hash getHash() override { return Hash(Hash::Type::kSha512, getHexDigest()); }
+  Hash getHash() override { return Hash(hash_type_, getHexDigest()); }
 
  private:
-  crypto_hash_sha512_state state_{};
+  const EVP_MD *md_;
+  Hash::Type hash_type_;
+  StructGuard<EVP_MD_CTX> ctx_;
 };
 
-class MultiPartSHA256Hasher : public MultiPartHasher {
+class MultiPartSHA512Hasher : public MultiPartEvpHasher {
  public:
-  MultiPartSHA256Hasher() { crypto_hash_sha256_init(&state_); }
-  ~MultiPartSHA256Hasher() override = default;
-  MultiPartSHA256Hasher(const MultiPartSHA256Hasher &) = delete;
-  MultiPartSHA256Hasher(MultiPartSHA256Hasher &&) = delete;
-  MultiPartSHA256Hasher &operator=(const MultiPartSHA256Hasher &) = delete;
-  MultiPartSHA256Hasher &operator=(MultiPartSHA256Hasher &&) = delete;
-  void update(const unsigned char *part, uint64_t size) override { crypto_hash_sha256_update(&state_, part, size); }
-  void reset() override { crypto_hash_sha256_init(&state_); }
-  std::string getHexDigest() override;
+  MultiPartSHA512Hasher() : MultiPartEvpHasher("SHA512", Hash::Type::kSha512) {}
+};
 
-  Hash getHash() override { return Hash(Hash::Type::kSha256, getHexDigest()); }
-
- private:
-  crypto_hash_sha256_state state_{};
+class MultiPartSHA256Hasher : public MultiPartEvpHasher {
+ public:
+  MultiPartSHA256Hasher() : MultiPartEvpHasher("SHA256", Hash::Type::kSha256) {}
 };
 
 class Crypto {

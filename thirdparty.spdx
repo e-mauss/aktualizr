@@ -10,7 +10,6 @@ Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-boost-log
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-libcurl
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-openssl
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-libarchive
-Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-libsodium
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-libostree
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-sqlite3
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-asn1c
@@ -121,19 +120,6 @@ PackageLicenseInfoFromFiles: LicenseRef-libarchive
 PackageCopyrightText: <text>The libarchive distribution as a whole is Copyright by Tim Kientzle
 and is subject to the copyright notice reproduced at the bottom of
 this file.</text>
-FilesAnalyzed: false
-PackageComment: <text>Dynamically linked.</text>
-
-
-PackageName: libsodium
-SPDXID: SPDXRef-libsodium
-PackageDownloadLocation: https://download.libsodium.org/libsodium/releases/libsodium-1.0.12.tar.gz
-PackageHomePage: https://download.libsodium.org/doc/
-PackageLicenseConcluded: ISC
-PackageLicenseDeclared: ISC
-PackageLicenseInfoFromFiles: ISC
-PackageCopyrightText: <text>Copyright (c) 2013-2018
-Frank Denis <j at pureftpd dot org></text>
 FilesAnalyzed: false
 PackageComment: <text>Dynamically linked.</text>
 

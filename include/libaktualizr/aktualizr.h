@@ -29,7 +29,7 @@ class Aktualizr {
    * @throw SQLException
    * @throw boost::filesystem::filesystem_error
    * @throw std::bad_alloc (memory allocation failure)
-   * @throw std::runtime_error (filesystem failure; libsodium initialization failure)
+   * @throw std::runtime_error (filesystem failure)
    */
   explicit Aktualizr(const Config& config);
 
