@@ -26,6 +26,7 @@ set(HEADERS
 add_library(uptane OBJECT ${SOURCES})
 
 add_aktualizr_test(NAME tuf SOURCES tuf_test.cc PROJECT_WORKING_DIRECTORY)
+add_aktualizr_test(NAME ota_tuf_interop SOURCES ota_tuf_interop_test.cc PROJECT_WORKING_DIRECTORY)
 
 if(BUILD_OSTREE AND SOTA_PACKED_CREDENTIALS)
     add_aktualizr_test(NAME uptane_ci SOURCES uptane_ci_test.cc
