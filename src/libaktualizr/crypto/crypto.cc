@@ -13,6 +13,7 @@
 #include <boost/algorithm/string/case_conv.hpp>
 #include <boost/scoped_array.hpp>
 
+#include "crypto/tufkey.h"
 #include "libaktualizr/types.h"
 #include "logging/logging.h"
 #include "openssl_compat.h"
@@ -78,16 +79,24 @@ PublicKey::PublicKey(const std::string &value, KeyType type) : value_(value), ty
 }
 
 bool PublicKey::VerifySignature(const std::string &signature, const std::string &message) const {
+  std::string keytype;
+  std::string method;
   switch (type_) {
     case KeyType::kED25519:
-      return Crypto::ED25519Verify(boost::algorithm::unhex(value_), Utils::fromBase64(signature), message);
+      keytype = "ed25519";
+      method = "ed25519";
+      break;
     case KeyType::kRSA2048:
     case KeyType::kRSA3072:
     case KeyType::kRSA4096:
-      return Crypto::RSAPSSVerify(value_, Utils::fromBase64(signature), message);
+      keytype = "rsa";
+      method = "rsassa-pss-sha256";
+      break;
     default:
       return false;
   }
+  const std::optional<TufPublicKey> key = TufPublicKey::Parse(keytype, value_);
+  return key && key->Verify(method, signature, message) == TufPublicKey::VerifyResult::kValid;
 }
 
 bool PublicKey::operator==(const PublicKey &rhs) const { return value_ == rhs.value_ && type_ == rhs.type_; }
@@ -212,55 +221,6 @@ std::string Crypto::ED25519Sign(const std::string &private_key, const std::strin
   crypto_sign_detached(sig.data(), nullptr, reinterpret_cast<const unsigned char *>(message.c_str()), message.size(),
                        reinterpret_cast<const unsigned char *>(private_key.c_str()));
   return std::string(reinterpret_cast<char *>(sig.data()), crypto_sign_BYTES);
-}
-
-bool Crypto::RSAPSSVerify(const std::string &public_key, const std::string &signature, const std::string &message) {
-  StructGuard<RSA> rsa(nullptr, RSA_free);
-  StructGuard<BIO> bio(BIO_new_mem_buf(const_cast<char *>(public_key.c_str()), static_cast<int>(public_key.size())),
-                       BIO_vfree);
-  {
-    RSA *r = nullptr;
-    if (PEM_read_bio_RSA_PUBKEY(bio.get(), &r, nullptr, nullptr) == nullptr) {
-      LOG_ERROR << "PEM_read_bio_RSA_PUBKEY failed with error " << ERR_error_string(ERR_get_error(), nullptr);
-      return false;
-    }
-    rsa.reset(r);
-  }
-
-#if AKTUALIZR_OPENSSL_PRE_11
-  RSA_set_method(rsa.get(), RSA_PKCS1_SSLeay());
-#else
-  RSA_set_method(rsa.get(), RSA_PKCS1_OpenSSL());
-#endif
-
-  const auto size = static_cast<unsigned int>(RSA_size(rsa.get()));
-  boost::scoped_array<unsigned char> pDecrypted(new unsigned char[size]);
-  /* now we will verify the signature
-    Start by a RAW decrypt of the signature
-  */
-  int status =
-      RSA_public_decrypt(static_cast<int>(signature.size()), reinterpret_cast<const unsigned char *>(signature.c_str()),
-                         pDecrypted.get(), rsa.get(), RSA_NO_PADDING);
-  if (status == -1) {
-    LOG_ERROR << "RSA_public_decrypt failed with error " << ERR_error_string(ERR_get_error(), nullptr);
-    return false;
-  }
-
-  std::string digest = Crypto::sha256digest(message);
-
-  /* verify the data */
-  status = RSA_verify_PKCS1_PSS(rsa.get(), reinterpret_cast<const unsigned char *>(digest.c_str()), EVP_sha256(),
-                                pDecrypted.get(), -2 /* salt length recovered from signature*/);
-
-  return status == 1;
-}
-bool Crypto::ED25519Verify(const std::string &public_key, const std::string &signature, const std::string &message) {
-  if (public_key.size() < crypto_sign_PUBLICKEYBYTES || signature.size() < crypto_sign_BYTES) {
-    return false;
-  }
-  return crypto_sign_verify_detached(reinterpret_cast<const unsigned char *>(signature.c_str()),
-                                     reinterpret_cast<const unsigned char *>(message.c_str()), message.size(),
-                                     reinterpret_cast<const unsigned char *>(public_key.c_str())) == 0;
 }
 
 bool Crypto::parseP12(BIO *p12_bio, const std::string &p12_password, std::string *out_pkey, std::string *out_cert,

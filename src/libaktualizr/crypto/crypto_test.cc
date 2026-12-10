@@ -128,7 +128,11 @@ TEST(crypto, SignBadKeyNoCrash) {
 TEST(crypto, VerifyBadKeyNoCrash) {
   std::string text = "This is text for sign";
   std::string signature = Utils::toBase64(Crypto::RSAPSSSign(nullptr, "tests/test_data/priv.key", text));
-  bool signe_is_ok = Crypto::RSAPSSVerify("this is bad key", signature, text);
+  Json::Value key_json;
+  key_json["keytype"] = "RSA";
+  key_json["keyval"]["public"] = "this is bad key";
+  PublicKey pkey(key_json);
+  bool signe_is_ok = pkey.VerifySignature(signature, text);
   EXPECT_EQ(signe_is_ok, false);
 }
 
