@@ -11,6 +11,7 @@
 #include <set>
 #include <vector>
 
+#include "crypto/tufkey.h"
 #include "libaktualizr/types.h"
 
 namespace Uptane {
@@ -220,7 +221,7 @@ class MetaWithKeys : public BaseMeta {
   static const int64_t kMinSignatures = 1;
   static const int64_t kMaxSignatures = 1000;
 
-  std::map<KeyId, PublicKey> keys_;
+  std::map<KeyId, TufPublicKey> keys_;
   std::set<std::pair<Role, KeyId>> keys_for_role_;
   std::map<Role, int64_t> thresholds_for_role_;
 };

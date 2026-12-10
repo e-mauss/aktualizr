@@ -1,6 +1,6 @@
 #include "uptane/tuf.h"
 
-#include <boost/algorithm/string/case_conv.hpp>
+#include <optional>
 
 #include "logging/logging.h"
 #include "uptane/exceptions.h"
@@ -14,14 +14,24 @@ MetaWithKeys::MetaWithKeys(RepositoryType repo, const Role &role, const Json::Va
     : BaseMeta(repo, role, json, signer) {}
 
 void Uptane::MetaWithKeys::ParseKeys(const RepositoryType repo, const Json::Value &keys) {
+  // Keys that can't be used (unknown algorithm, malformed, keytype contradicting the key) are skipped rather than
+  // rejecting the whole metadata: signatures from them don't count, and the role thresholds decide. This lets
+  // metadata introduce new algorithms before every client supports them.
   for (auto it = keys.begin(); it != keys.end(); ++it) {
-    const std::string key_type = boost::algorithm::to_lower_copy((*it)["keytype"].asString());
-    if (key_type != "rsa" && key_type != "ed25519") {
-      throw SecurityException(repo, "Unsupported key type: " + (*it)["keytype"].asString());
-    }
     const KeyId keyid = it.key().asString();
-    PublicKey key(*it);
-    keys_[keyid] = key;
+    const Json::Value &key_json = *it;
+    if (!key_json["keytype"].isString() || !key_json["keyval"].isObject() ||
+        !key_json["keyval"]["public"].isString()) {
+      LOG_WARNING << "Ignoring malformed key " << keyid << " in " << repo.ToString() << " metadata";
+      continue;
+    }
+    std::optional<TufPublicKey> key =
+        TufPublicKey::Parse(key_json["keytype"].asString(), key_json["keyval"]["public"].asString());
+    if (!key) {
+      LOG_WARNING << "Ignoring unusable key " << keyid << " in " << repo.ToString() << " metadata";
+      continue;
+    }
+    keys_.insert_or_assign(keyid, std::move(*key));
   }
 }
 
@@ -79,6 +89,8 @@ void Uptane::MetaWithKeys::UnpackSignedObject(const RepositoryType repo, const R
   int valid_signatures = 0;
 
   std::set<std::string> used_keyids;
+  // Each key counts at most once towards the threshold, even if it is listed under several key IDs.
+  std::set<std::string> counted_keys;
   for (auto sig = signatures.begin(); sig != signatures.end(); ++sig) {
     const std::string keyid = (*sig)["keyid"].asString();
     if (used_keyids.count(keyid) != 0) {
@@ -86,14 +98,8 @@ void Uptane::MetaWithKeys::UnpackSignedObject(const RepositoryType repo, const R
     }
     used_keyids.insert(keyid);
 
-    std::string method((*sig)["method"].asString());
-    std::transform(method.begin(), method.end(), method.begin(), ::tolower);
-
-    if (method != "rsassa-pss" && method != "rsassa-pss-sha256" && method != "ed25519") {
-      throw SecurityException(repo, std::string("Unsupported sign method: ") + (*sig)["method"].asString());
-    }
-
-    if (keys_.count(keyid) == 0U) {
+    const auto key = keys_.find(keyid);
+    if (key == keys_.end()) {
       LOG_DEBUG << "Signed by unknown KeyId: " << keyid << ". Skipping.";
       continue;
     }
@@ -102,11 +108,27 @@ void Uptane::MetaWithKeys::UnpackSignedObject(const RepositoryType repo, const R
       LOG_WARNING << "KeyId " << keyid << " is not valid to sign for this role (" << role << ").";
       continue;
     }
+
+    const std::string method = (*sig)["method"].asString();
     const std::string signature = (*sig)["sig"].asString();
-    if (keys_[keyid].VerifySignature(signature, canonical)) {
-      valid_signatures++;
-    } else {
-      LOG_WARNING << "Signature was present but invalid: " << signature << " with KeyId: " << keyid;
+    switch (key->second.Verify(method, signature, canonical)) {
+      case TufPublicKey::VerifyResult::kValid:
+        if (counted_keys.insert(key->second.Der()).second) {
+          valid_signatures++;
+        } else {
+          LOG_WARNING << "KeyId " << keyid << " is a key that already signed " << role << "; counting it once.";
+        }
+        break;
+      case TufPublicKey::VerifyResult::kInvalid:
+      default:
+        LOG_WARNING << "Signature was present but invalid: " << signature << " with KeyId: " << keyid;
+        break;
+      case TufPublicKey::VerifyResult::kUnsupportedMethod:
+        LOG_INFO << "Skipping signature with unsupported method " << method << " from KeyId " << keyid;
+        break;
+      case TufPublicKey::VerifyResult::kMethodKeyMismatch:
+        LOG_WARNING << "Signature method " << method << " does not fit KeyId " << keyid << ". Skipping.";
+        break;
     }
   }
   const int64_t threshold = thresholds_for_role_[role];

@@ -72,7 +72,7 @@ TEST(Uptane, VerifyDataBad) {
   EXPECT_THROW(Uptane::Root(Uptane::RepositoryType::Director(), data_json, root), Uptane::UnmetThreshold);
 }
 
-/* Throw an exception if Root metadata has unknown signature types. */
+/* Signatures with unknown methods are skipped, so Root metadata signed only with them misses its threshold. */
 TEST(Uptane, VerifyDataUnknownType) {
   TemporaryDirectory temp_dir;
   auto http = std::make_shared<HttpFake>(temp_dir.Path());
@@ -87,7 +87,7 @@ TEST(Uptane, VerifyDataUnknownType) {
   data_json["signatures"][1]["method"] = "badsignature";
 
   Uptane::Root root(Uptane::Root::Policy::kAcceptAll);
-  EXPECT_THROW(Uptane::Root(Uptane::RepositoryType::Director(), data_json, root), Uptane::SecurityException);
+  EXPECT_THROW(Uptane::Root(Uptane::RepositoryType::Director(), data_json, root), Uptane::UnmetThreshold);
 }
 
 /* Throw an exception if Root metadata has invalid key IDs. */
