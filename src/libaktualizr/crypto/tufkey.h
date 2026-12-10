@@ -48,7 +48,8 @@ std::string TufSign(const std::string &method, const std::string &private_key_pe
  * A public key from TUF/Uptane metadata (root or delegations), parsed once.
  *
  * Keys are read as PEM SubjectPublicKeyInfo, so any algorithm known to OpenSSL or a loaded provider can be parsed.
- * Ed25519 keys may also be given as 64 hex characters (raw key) until all tooling writes PEM.
+ * Ed25519 keys may also be given as 64 hex characters (raw key), the encoding TUF 1.0 specifies for "ed25519" keys.
+ * aktualizr and ota-tuf write PEM; hex is accepted to read standard TUF metadata and the Uptane test vectors.
  */
 class TufPublicKey {
  public:

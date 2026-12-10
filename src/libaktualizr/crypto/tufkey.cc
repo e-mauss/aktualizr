@@ -261,7 +261,7 @@ std::optional<TufPublicKey> TufPublicKey::Parse(const std::string &keytype, cons
   }
 
   if (pkey == nullptr && keytype_lower == "ed25519" && IsHexEd25519(public_value)) {
-    // Raw Ed25519 key in hex, as written by uptane-generator and older servers.
+    // Raw Ed25519 key in hex, as TUF 1.0 specifies for "ed25519" keys. Kept on purpose, not a migration aid.
     const std::string raw = boost::algorithm::unhex(public_value);
     pkey.reset(EVP_PKEY_new_raw_public_key_ex(nullptr, "ED25519", nullptr,
                                               reinterpret_cast<const unsigned char *>(raw.data()), raw.size()),
