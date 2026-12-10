@@ -45,13 +45,14 @@ ManagedSecondary::ManagedSecondary(Primary::ManagedSecondaryConfig sconfig_in) :
   if (!did_load_keys) {
     bool generated_keys_ok = Crypto::generateKeyPair(sconfig.key_type, &public_key_string, &private_key);
     if (!generated_keys_ok) {
-      LOG_ERROR << "Could not generate RSA keys for secondary " << ManagedSecondary::getSerial() << "@"
-                << sconfig.ecu_hardware_id;
-      throw std::runtime_error("Unable to generate secondary RSA keys");
+      LOG_ERROR << "Could not generate " << sconfig.key_type << " keys for secondary " << ManagedSecondary::getSerial()
+                << "@" << sconfig.ecu_hardware_id;
+      throw std::runtime_error("Unable to generate secondary keys");
     }
     storeKeys(public_key_string, private_key);
   }
-  public_key_ = PublicKey(public_key_string, sconfig.key_type);
+  KeyType key_type = Crypto::IdentifyKeyType(public_key_string);
+  public_key_ = PublicKey(public_key_string, key_type.IsKnown() ? key_type : sconfig.key_type);
 
   storage_config_.path = sconfig.full_client_dir;
   storage_ = INvStorage::newStorage(storage_config_);
@@ -202,9 +203,10 @@ Uptane::Manifest ManagedSecondary::getManifest() const {
 
   Json::Value signed_ecu_version;
 
-  std::string b64sig = Utils::toBase64(Crypto::RSAPSSSign(nullptr, private_key, Utils::jsonToCanonicalStr(manifest)));
+  std::string b64sig = Utils::toBase64(
+      Crypto::Sign(public_key_.Type(), nullptr, private_key, Utils::jsonToCanonicalStr(manifest)));
   Json::Value signature;
-  signature["method"] = "rsassa-pss";
+  signature["method"] = public_key_.Type().Method();
   signature["sig"] = b64sig;
 
   signature["keyid"] = public_key_.KeyId();

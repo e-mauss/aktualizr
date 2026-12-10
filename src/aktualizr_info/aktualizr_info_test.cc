@@ -380,7 +380,7 @@ TEST_F(AktualizrInfoTest, PrintPrimaryEcuKeys) {
   db_storage_->storeEcuSerials({{primary_ecu_serial, primary_hw_id}});
   db_storage_->storeEcuRegistered();
 
-  const std::string public_keyid = "c2a42c620f56698f343c6746efa6a145cf93f4ddbd4e7b7017fbe78003c73e2b";
+  const std::string public_keyid = "869212f474747badbdfb9addadaf15ad78b5893a2481fce59dff4ee41a2d2c25";
   const std::string public_key =
       "-----BEGIN PUBLIC KEY-----\n"
       "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxMhBei0MRQAEf3VtNa5T\n"

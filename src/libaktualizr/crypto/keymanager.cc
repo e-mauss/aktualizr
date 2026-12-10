@@ -278,21 +278,20 @@ Json::Value KeyManager::signTuf(const Json::Value &in_data) const {
   if (config_.uptane_key_source == CryptoSource::kFile) {
     backend_->loadPrimaryPrivate(&private_key);
   }
-  b64sig = Utils::toBase64(
-      Crypto::Sign(config_.uptane_key_type, crypto_engine, private_key, Utils::jsonToCanonicalStr(in_data)));
+  const PublicKey public_key = UptanePublicKey();
+  const std::string raw_sig =
+      Crypto::Sign(public_key.Type(), crypto_engine, private_key, Utils::jsonToCanonicalStr(in_data));
+  if (raw_sig.empty()) {
+    throw std::runtime_error("Could not sign with the Uptane key of type " + public_key.Type().Name());
+  }
+  b64sig = Utils::toBase64(raw_sig);
 
   Json::Value signature;
-  if (config_.uptane_key_type.IsRsa()) {
-    signature["method"] = "rsassa-pss";
-  } else if (config_.uptane_key_type == KeyType::kED25519) {
-    signature["method"] = "ed25519";
-  } else {
-    throw std::runtime_error("Unknown key type");
-  }
+  signature["method"] = public_key.Type().Method();
   signature["sig"] = b64sig;
 
   Json::Value out_data;
-  signature["keyid"] = UptanePublicKey().KeyId();
+  signature["keyid"] = public_key.KeyId();
   out_data["signed"] = in_data;
   out_data["signatures"] = Json::Value(Json::arrayValue);
   out_data["signatures"].append(signature);
@@ -344,5 +343,10 @@ PublicKey KeyManager::UptanePublicKey() const {
       throw std::runtime_error("Could not get Uptane public key!");
     }
   }
-  return PublicKey(primary_public, config_.uptane_key_type);
+  // The type of the stored key wins over the configuration, which only decides what type new keys get.
+  KeyType key_type = Crypto::IdentifyKeyType(primary_public);
+  if (!key_type.IsKnown()) {
+    key_type = config_.uptane_key_type;
+  }
+  return PublicKey(primary_public, key_type);
 }

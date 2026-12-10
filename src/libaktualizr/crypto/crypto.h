@@ -85,21 +85,27 @@ class Crypto {
   static std::string sha512digest(const std::string &text);
   /** A lower case, hexadecimal version of sha512digest */
   static std::string sha512digestHex(const std::string &text);
+  /** RSA-PSS (SHA-256) through the legacy RSA API; needed for keys in a PKCS#11 engine. */
   static std::string RSAPSSSign(ENGINE *engine, const std::string &private_key, const std::string &message);
+  /**
+   * Sign message with the method of key_type (KeyType::Method()). private_key is a PEM private key, or a key ID in
+   * the engine if engine is set (RSA only). Returns the raw signature, or an empty string on failure.
+   */
   static std::string Sign(KeyType key_type, ENGINE *engine, const std::string &private_key, const std::string &message);
-  static std::string ED25519Sign(const std::string &private_key, const std::string &message);
   static bool parseP12(BIO *p12_bio, const std::string &p12_password, std::string *out_pkey, std::string *out_cert,
                        std::string *out_ca);
   static std::string extractSubjectCN(const std::string &cert);
-  static StructGuard<EVP_PKEY> generateRSAKeyPairEVP(KeyType key_type);
+  /** Generate a key of any type OpenSSL can generate; nullptr on failure. */
+  static StructGuard<EVP_PKEY> generateKeyPairEVP(KeyType key_type);
   static StructGuard<EVP_PKEY> generateRSAKeyPairEVP(int bits);
-  static bool generateRSAKeyPair(KeyType key_type, std::string *public_key, std::string *private_key);
-  static bool generateEDKeyPair(std::string *public_key, std::string *private_key);
+  /**
+   * Generate a signing key pair: the public key as PEM SubjectPublicKeyInfo, the private key as PEM PKCS#8.
+   * Fails if the key type can't be generated or isn't usable for signatures.
+   */
   static bool generateKeyPair(KeyType key_type, std::string *public_key, std::string *private_key);
 
-
-  static bool IsRsaKeyType(KeyType type);
-  static KeyType IdentifyRSAKeyType(const std::string &public_key_pem);
+  /** The type of a PEM public key, kUnknown if it can't be parsed. */
+  static KeyType IdentifyKeyType(const std::string &public_key_pem);
 
   static StructGuard<X509> generateCert(int rsa_bits, int cert_days, const std::string &cert_c,
                                         const std::string &cert_st, const std::string &cert_o,

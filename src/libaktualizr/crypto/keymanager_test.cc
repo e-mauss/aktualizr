@@ -34,17 +34,21 @@ TEST(KeyManager, SignTuf) {
   Json::Value signed_json = keys.signTuf(tosign_json);
   EXPECT_EQ(signed_json["signed"]["mykey"].asString(), "value");
   EXPECT_EQ(signed_json["signatures"][0]["keyid"].asString(),
-            "6a809c62b4f6c2ae11abfb260a6a9a57d205fc2887ab9c83bd6be0790293e187");
+            "6cee5216bb273ab4967e22edf95ac97f1457fdbe69619351b41a5474642221ce");
   EXPECT_NE(signed_json["signatures"][0]["sig"].asString().size(), 0);
-  EXPECT_EQ(signed_json["signatures"][0]["method"].asString(), "rsassa-pss");
+  EXPECT_EQ(signed_json["signatures"][0]["method"].asString(), "rsassa-pss-sha256");
 }
 
 /* Sign TUF metadata with ED25519. */
 TEST(KeyManager, SignED25519Tuf) {
   std::string private_key =
-      "BD0A7539BD0365D7A9A3050390AD7B7C2033C58E354C5E0F42B9B611273BBA38BB9FFA4DCF35A89F6F40C5FA67998DD38B64A8459598CF3D"
-      "A93853388FDAC760";
-  std::string public_key = "BB9FFA4DCF35A89F6F40C5FA67998DD38B64A8459598CF3DA93853388FDAC760";
+      "-----BEGIN PRIVATE KEY-----\n"
+      "MC4CAQAwBQYDK2VwBCIEIL0KdTm9A2XXqaMFA5Cte3wgM8WONUxeD0K5thEnO7o4\n"
+      "-----END PRIVATE KEY-----\n";
+  std::string public_key =
+      "-----BEGIN PUBLIC KEY-----\n"
+      "MCowBQYDK2VwAyEAu5/6Tc81qJ9vQMX6Z5mN04tkqEWVmM89qThTOI/ax2A=\n"
+      "-----END PUBLIC KEY-----\n";
   Config config;
   config.uptane.key_type = KeyType::kED25519;
   TemporaryDirectory temp_dir;
@@ -60,7 +64,7 @@ TEST(KeyManager, SignED25519Tuf) {
   Json::Value signed_json = keys.signTuf(tosign_json);
   EXPECT_EQ(signed_json["signed"]["mykey"].asString(), "value");
   EXPECT_EQ(signed_json["signatures"][0]["keyid"].asString(),
-            "a6d0f6b52ae833175dd7724899507709231723037845715c7677670e0195f850");
+            "6b9ebff969dcc10ff040c0d3990c4626798c8633677d2885d07a795c94ff12fe");
   EXPECT_NE(signed_json["signatures"][0]["sig"].asString().size(), 0);
   EXPECT_EQ(signed_json["signatures"][0]["method"].asString(), "ed25519");
 }
@@ -153,7 +157,7 @@ TEST_F(P11KeyManager, SignTufPkcs11) {
   Json::Value signed_json = keys.signTuf(tosign_json);
   EXPECT_EQ(signed_json["signed"]["mykey"].asString(), "value");
   EXPECT_EQ(signed_json["signatures"][0]["keyid"].asString(),
-            "6a809c62b4f6c2ae11abfb260a6a9a57d205fc2887ab9c83bd6be0790293e187");
+            "6cee5216bb273ab4967e22edf95ac97f1457fdbe69619351b41a5474642221ce");
   EXPECT_NE(signed_json["signatures"][0]["sig"].asString().size(), 0);
 }
 

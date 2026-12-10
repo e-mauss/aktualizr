@@ -35,7 +35,7 @@ class ManagedSecondaryConfig : public SecondaryConfig {
   boost::filesystem::path firmware_path;
   boost::filesystem::path target_name_path;
   boost::filesystem::path metadata_path;
-  KeyType key_type{KeyType::kRSA2048};
+  KeyType key_type{KeyType::kED25519};
 };
 
 // ManagedSecondary is an abstraction over virtual and other types of legacy

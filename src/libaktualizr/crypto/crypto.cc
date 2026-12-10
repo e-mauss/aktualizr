@@ -3,8 +3,11 @@
 #include <array>
 #include <iostream>
 #include <random>
+#include <optional>
 #include <string>
+#include <utility>
 
+#include <openssl/evp.h>
 #include <openssl/pkcs12.h>
 #include <openssl/rsa.h>
 #include <sodium.h>
@@ -24,27 +27,18 @@
 #endif
 
 PublicKey::PublicKey(const boost::filesystem::path &path)
-    : value_(Utils::readFile(path)), type_(Crypto::IdentifyRSAKeyType(value_)) {}
+    : value_(Utils::readFile(path)), type_(Crypto::IdentifyKeyType(value_)) {}
 
 PublicKey::PublicKey(const Json::Value &uptane_json) {
   std::string keytype;
   std::string keyvalue;
 
   try {
-    if (!uptane_json["keytype"].isString()) {
+    if (!uptane_json["keytype"].isString() || !uptane_json["keyval"].isObject() ||
+        !uptane_json["keyval"]["public"].isString()) {
       type_ = KeyType::kUnknown;
       return;
     }
-    if (!uptane_json["keyval"].isObject()) {
-      type_ = KeyType::kUnknown;
-      return;
-    }
-
-    if (!uptane_json["keyval"]["public"].isString()) {
-      type_ = KeyType::kUnknown;
-      return;
-    }
-
     keytype = uptane_json["keytype"].asString();
     keyvalue = uptane_json["keyval"]["public"].asString();
   } catch (const std::exception &ex) {
@@ -53,70 +47,45 @@ PublicKey::PublicKey(const Json::Value &uptane_json) {
     return;
   }
 
-  std::transform(keytype.begin(), keytype.end(), keytype.begin(), ::tolower);
-
-  KeyType type;
-  if (keytype == "ed25519") {
-    type = KeyType::kED25519;
-  } else if (keytype == "rsa") {
-    type = Crypto::IdentifyRSAKeyType(keyvalue);
-    if (type == KeyType::kUnknown) {
-      LOG_WARNING << "Couldn't identify length of RSA key";
-    }
-  } else {
-    type = KeyType::kUnknown;
-  }
-  type_ = type;
+  // The type comes from the key itself; a keytype that contradicts the key makes it unusable.
+  const std::optional<TufPublicKey> key = TufPublicKey::Parse(keytype, keyvalue);
+  type_ = key ? key->Type() : KeyType::kUnknown;
   value_ = keyvalue;
 }
 
-PublicKey::PublicKey(const std::string &value, KeyType type) : value_(value), type_(type) {
-  if (Crypto::IsRsaKeyType(type)) {
-    if (type != Crypto::IdentifyRSAKeyType(value)) {
-      throw std::logic_error("RSA key length is incorrect");
+PublicKey::PublicKey(const std::string &value, KeyType type) : value_(value), type_(std::move(type)) {
+  if (type_.IsKnown()) {
+    const KeyType actual = Crypto::IdentifyKeyType(value_);
+    // Raw (hex) Ed25519 keys can't be identified; RSA keys always can.
+    if ((actual.IsKnown() || type_.IsRsa()) && actual != type_) {
+      throw std::logic_error("Public key does not match key type " + type_.Name());
     }
   }
 }
 
 bool PublicKey::VerifySignature(const std::string &signature, const std::string &message) const {
-  std::string keytype;
-  std::string method;
-  if (type_ == KeyType::kED25519) {
-    keytype = "ed25519";
-    method = "ed25519";
-  } else if (type_.IsRsa()) {
-    keytype = "rsa";
-    method = "rsassa-pss-sha256";
-  } else {
+  if (!type_.IsKnown()) {
     return false;
   }
-  const std::optional<TufPublicKey> key = TufPublicKey::Parse(keytype, value_);
-  return key && key->Verify(method, signature, message) == TufPublicKey::VerifyResult::kValid;
+  const std::optional<TufPublicKey> key = TufPublicKey::Parse(type_.TufKeytype(), value_);
+  return key && key->Verify(type_.Method(), signature, message) == TufPublicKey::VerifyResult::kValid;
 }
 
 bool PublicKey::operator==(const PublicKey &rhs) const { return value_ == rhs.value_ && type_ == rhs.type_; }
+
 Json::Value PublicKey::ToUptane() const {
   Json::Value res;
-  if (type_.IsRsa()) {
-    res["keytype"] = "RSA";
-  } else if (type_ == KeyType::kED25519) {
-    res["keytype"] = "ED25519";
-  } else if (type_ == KeyType::kUnknown) {
-    res["keytype"] = "unknown";
-  } else {
-    throw std::range_error("Unknown key type in PublicKey::ToUptane");
-  }
+  res["keytype"] = type_.IsKnown() ? type_.TufKeytype() : std::string("unknown");
   res["keyval"]["public"] = value_;
   return res;
 }
 
 std::string PublicKey::KeyId() const {
-  std::string key_content = value_;
-  // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
-  boost::algorithm::trim_right_if(key_content, boost::algorithm::is_any_of("\n"));
-  std::string keyid = boost::algorithm::hex(Crypto::sha256digest(Utils::jsonToCanonicalStr(Json::Value(key_content))));
-  std::transform(keyid.begin(), keyid.end(), keyid.begin(), ::tolower);
-  return keyid;
+  if (!type_.IsKnown()) {
+    return std::string();
+  }
+  const std::optional<TufPublicKey> key = TufPublicKey::Parse(type_.TufKeytype(), value_);
+  return key ? key->KeyId() : std::string();
 }
 
 std::string Crypto::sha256digest(const std::string &text) {
@@ -199,17 +168,14 @@ std::string Crypto::RSAPSSSign(ENGINE *engine, const std::string &private_key, c
 }
 
 std::string Crypto::Sign(KeyType key_type, ENGINE *engine, const std::string &private_key, const std::string &message) {
-  if (key_type == KeyType::kED25519) {
-    return Crypto::ED25519Sign(boost::algorithm::unhex(private_key), message);
+  if (engine != nullptr) {
+    if (!key_type.IsRsa()) {
+      LOG_ERROR << "Only RSA keys are supported with PKCS#11";
+      return std::string();
+    }
+    return Crypto::RSAPSSSign(engine, private_key, message);
   }
-  return Crypto::RSAPSSSign(engine, private_key, message);
-}
-
-std::string Crypto::ED25519Sign(const std::string &private_key, const std::string &message) {
-  std::array<unsigned char, crypto_sign_BYTES> sig{};
-  crypto_sign_detached(sig.data(), nullptr, reinterpret_cast<const unsigned char *>(message.c_str()), message.size(),
-                       reinterpret_cast<const unsigned char *>(private_key.c_str()));
-  return std::string(reinterpret_cast<char *>(sig.data()), crypto_sign_BYTES);
+  return TufSign(key_type.Method(), private_key, message);
 }
 
 bool Crypto::parseP12(BIO *p12_bio, const std::string &p12_password, std::string *out_pkey, std::string *out_cert,
@@ -302,11 +268,20 @@ std::string Crypto::extractSubjectCN(const std::string &cert) {
   return std::string(buf.get());
 }
 
-StructGuard<EVP_PKEY> Crypto::generateRSAKeyPairEVP(KeyType key_type) {
-  if (!key_type.IsRsa()) {
-    return {nullptr, EVP_PKEY_free};
+StructGuard<EVP_PKEY> Crypto::generateKeyPairEVP(KeyType key_type) {
+  EVP_PKEY *pkey = nullptr;
+  if (key_type.IsRsa()) {
+    pkey = EVP_PKEY_Q_keygen(nullptr, nullptr, "RSA", static_cast<size_t>(key_type.RsaBits()));
+  } else if (key_type == KeyType::FromName("ECPRIME256V1")) {
+    pkey = EVP_PKEY_Q_keygen(nullptr, nullptr, "EC", "P-256");
+  } else if (key_type.IsKnown()) {
+    pkey = EVP_PKEY_Q_keygen(nullptr, nullptr, key_type.Name().c_str());
   }
-  return Crypto::generateRSAKeyPairEVP(key_type.RsaBits());
+  if (pkey == nullptr) {
+    LOG_ERROR << "Could not generate a key of type " << key_type << ": " << ERR_error_string(ERR_get_error(), nullptr);
+    ERR_clear_error();
+  }
+  return {pkey, EVP_PKEY_free};
 }
 
 StructGuard<EVP_PKEY> Crypto::generateRSAKeyPairEVP(const int bits) {
@@ -345,100 +320,36 @@ StructGuard<EVP_PKEY> Crypto::generateRSAKeyPairEVP(const int bits) {
   return pkey;
 }
 
-/**
- * Generate a RSA keypair
- * @param key_type Algorithm used to generate the key
- * @param public_key Generated public part of key
- * @param private_key Generated private part of key
- * @return true if the keys are present at the end of this function (either they were created or existed already)
- *         false if key generation failed
- */
-bool Crypto::generateRSAKeyPair(KeyType key_type, std::string *public_key, std::string *private_key) {
-  int ret = 0;
-  StructGuard<EVP_PKEY> pkey = generateRSAKeyPairEVP(key_type);
+bool Crypto::generateKeyPair(KeyType key_type, std::string *public_key, std::string *private_key) {
+  if (!SignatureScheme::ForMethod(key_type.Method())) {
+    LOG_ERROR << "Key type " << key_type << " can't be used for signatures (method " << key_type.Method()
+              << " is not available)";
+    return false;
+  }
+  StructGuard<EVP_PKEY> pkey = generateKeyPairEVP(key_type);
   if (pkey == nullptr) {
     return false;
   }
 
-  char *pubkey_buf;
-  StructGuard<BIO> pubkey_sink(BIO_new(BIO_s_mem()), BIO_vfree);
-  if (pubkey_sink == nullptr) {
+  auto to_string = [](BIO *bio) {
+    char *buf = nullptr;
+    const auto len = BIO_get_mem_data(bio, &buf);  // NOLINT(cppcoreguidelines-pro-type-cstyle-cast)
+    return std::string(buf, static_cast<size_t>(len));
+  };
+  StructGuard<BIO> pub_sink(BIO_new(BIO_s_mem()), BIO_vfree);
+  StructGuard<BIO> priv_sink(BIO_new(BIO_s_mem()), BIO_vfree);
+  if (pub_sink == nullptr || priv_sink == nullptr || PEM_write_bio_PUBKEY(pub_sink.get(), pkey.get()) != 1 ||
+      PEM_write_bio_PrivateKey(priv_sink.get(), pkey.get(), nullptr, nullptr, 0, nullptr, nullptr) != 1) {
+    LOG_ERROR << "Could not encode generated key: " << ERR_error_string(ERR_get_error(), nullptr);
+    ERR_clear_error();
     return false;
   }
-  ret = PEM_write_bio_PUBKEY(pubkey_sink.get(), pkey.get());
-  if (ret != 1) {
-    return false;
-  }
-  auto pubkey_len = BIO_get_mem_data(pubkey_sink.get(), &pubkey_buf);  // NOLINT(cppcoreguidelines-pro-type-cstyle-cast)
-  *public_key = std::string(pubkey_buf, static_cast<size_t>(pubkey_len));
-
-  char *privkey_buf;
-  StructGuard<BIO> privkey_sink(BIO_new(BIO_s_mem()), BIO_vfree);
-  if (privkey_sink == nullptr) {
-    return false;
-  }
-
-  ret = PEM_write_bio_RSAPrivateKey(privkey_sink.get(), static_cast<RSA *>(EVP_PKEY_get0(pkey.get())), nullptr, nullptr,
-                                    0, nullptr, nullptr);
-  if (ret != 1) {
-    return false;
-  }
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-cstyle-cast)
-  auto privkey_len = BIO_get_mem_data(privkey_sink.get(), &privkey_buf);
-  *private_key = std::string(privkey_buf, static_cast<size_t>(privkey_len));
+  *public_key = to_string(pub_sink.get());
+  *private_key = to_string(priv_sink.get());
   return true;
 }
 
-bool Crypto::generateEDKeyPair(std::string *public_key, std::string *private_key) {
-  std::array<unsigned char, crypto_sign_PUBLICKEYBYTES> pk{};
-  std::array<unsigned char, crypto_sign_SECRETKEYBYTES> sk{};
-  crypto_sign_keypair(pk.data(), sk.data());
-  *public_key = boost::algorithm::hex(std::string(reinterpret_cast<char *>(pk.data()), crypto_sign_PUBLICKEYBYTES));
-  // std::transform(public_key->begin(), public_key->end(), public_key->begin(), ::tolower);
-  *private_key = boost::algorithm::hex(std::string(reinterpret_cast<char *>(sk.data()), crypto_sign_SECRETKEYBYTES));
-  // std::transform(private_key->begin(), private_key->end(), private_key->begin(), ::tolower);
-  return true;
-}
-
-bool Crypto::generateKeyPair(KeyType key_type, std::string *public_key, std::string *private_key) {
-  if (key_type == KeyType::kED25519) {
-    return Crypto::generateEDKeyPair(public_key, private_key);
-  }
-  return Crypto::generateRSAKeyPair(key_type, public_key, private_key);
-}
-
-bool Crypto::IsRsaKeyType(KeyType type) { return type.IsRsa(); }
-
-KeyType Crypto::IdentifyRSAKeyType(const std::string &public_key_pem) {
-  StructGuard<BIO> bufio(BIO_new_mem_buf(reinterpret_cast<const void *>(public_key_pem.c_str()),
-                                         static_cast<int>(public_key_pem.length())),
-                         BIO_vfree);
-  if (bufio.get() == nullptr) {
-    throw std::runtime_error("BIO_new_mem_buf failed");
-  }
-  StructGuard<::RSA> rsa(PEM_read_bio_RSA_PUBKEY(bufio.get(), nullptr, nullptr, nullptr), RSA_free);
-
-  if (rsa.get() == nullptr) {
-    return KeyType::kUnknown;
-  }
-
-  int key_length = RSA_size(rsa.get()) * 8;
-  // It is not clear from the OpenSSL documentation if RSA_size returns
-  // exactly 2048 or 4096, or if this can vary. For now we will assume that if
-  // OpenSSL has been asked to generate a 'N bit' key, RSA_size() will return
-  // exactly N
-  switch (key_length) {
-    case 2048:
-      return KeyType::kRSA2048;
-    case 3072:
-      return KeyType::kRSA3072;
-    case 4096:
-      return KeyType::kRSA4096;
-    default:
-      LOG_WARNING << "Weird key length:" << key_length;
-      return KeyType::kUnknown;
-  }
-}
+KeyType Crypto::IdentifyKeyType(const std::string &public_key_pem) { return KeyTypeOfPem(public_key_pem); }
 
 StructGuard<X509> Crypto::generateCert(const int rsa_bits, const int cert_days, const std::string &cert_c,
                                        const std::string &cert_st, const std::string &cert_o,

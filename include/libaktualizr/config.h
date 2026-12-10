@@ -68,7 +68,7 @@ struct UptaneConfig {
   std::string director_server;
   std::string repo_server;
   CryptoSource key_source{CryptoSource::kFile};
-  KeyType key_type{KeyType::kRSA2048};
+  KeyType key_type{KeyType::kED25519};
   bool force_install_completion{false};
   boost::filesystem::path secondary_config_file;
   uint64_t secondary_preinstall_wait_sec{600U};

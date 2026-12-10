@@ -104,6 +104,22 @@ bool HasGroup(EVP_PKEY *pkey, const std::string &group) {
   return boost::algorithm::iequals(std::string(name.data(), len), group);
 }
 
+// Sets the parameters a scheme needs on a sign or verify context.
+bool ConfigureContext(const SignatureScheme &scheme, EVP_PKEY_CTX *pctx, bool sign) {
+  if (!scheme.rsa_pss) {
+    return true;
+  }
+  // Signing uses a salt as long as the digest (as aktualizr always did); verification accepts any salt length.
+  const int saltlen = sign ? RSA_PSS_SALTLEN_DIGEST : RSA_PSS_SALTLEN_AUTO;
+  return EVP_PKEY_CTX_set_rsa_padding(pctx, RSA_PKCS1_PSS_PADDING) == 1 &&
+         EVP_PKEY_CTX_set_rsa_mgf1_md_name(pctx, scheme.digest.c_str(), nullptr) == 1 &&
+         EVP_PKEY_CTX_set_rsa_pss_saltlen(pctx, saltlen) == 1;
+}
+
+const char *DigestName(const SignatureScheme &scheme) {
+  return scheme.digest.empty() ? nullptr : scheme.digest.c_str();
+}
+
 bool IsHexEd25519(const std::string &value) {
   return value.size() == 64 && std::all_of(value.begin(), value.end(), [](unsigned char c) { return std::isxdigit(c); });
 }
@@ -142,6 +158,84 @@ std::optional<SignatureScheme> SignatureScheme::ForMethod(const std::string &met
     EVP_MD_free(md);
   }
   return scheme;
+}
+
+bool SignatureScheme::FitsKey(EVP_PKEY *pkey) const {
+  return EVP_PKEY_is_a(pkey, key_algorithm.c_str()) == 1 && HasGroup(pkey, group) &&
+         (min_bits == 0 || EVP_PKEY_get_bits(pkey) >= min_bits);
+}
+
+KeyType KeyTypeOf(EVP_PKEY *pkey) {
+  if (pkey == nullptr) {
+    return KeyType::kUnknown;
+  }
+  if (EVP_PKEY_is_a(pkey, "RSA") == 1) {
+    return KeyType::FromName("RSA" + std::to_string(EVP_PKEY_get_bits(pkey)));
+  }
+  if (EVP_PKEY_is_a(pkey, "EC") == 1) {
+    return HasGroup(pkey, "prime256v1") ? KeyType::FromName("ECPRIME256V1") : KeyType::kUnknown;
+  }
+  const char *name = EVP_PKEY_get0_type_name(pkey);
+  return name == nullptr ? KeyType::kUnknown : KeyType::FromName(name);
+}
+
+KeyType KeyTypeOfPem(const std::string &public_key_pem) {
+  StructGuard<BIO> bio(BIO_new_mem_buf(public_key_pem.data(), static_cast<int>(public_key_pem.size())), BIO_vfree);
+  if (bio == nullptr) {
+    return KeyType::kUnknown;
+  }
+  StructGuard<EVP_PKEY> pkey(PEM_read_bio_PUBKEY(bio.get(), nullptr, nullptr, nullptr), EVP_PKEY_free);
+  ERR_clear_error();
+  return KeyTypeOf(pkey.get());
+}
+
+std::string TufSign(const std::string &method, const std::string &private_key_pem, const std::string &message) {
+  const std::optional<SignatureScheme> scheme = SignatureScheme::ForMethod(method);
+  if (!scheme) {
+    LOG_ERROR << "Unsupported signature method " << method;
+    return std::string();
+  }
+
+  StructGuard<BIO> bio(BIO_new_mem_buf(private_key_pem.data(), static_cast<int>(private_key_pem.size())), BIO_vfree);
+  if (bio == nullptr) {
+    throw std::runtime_error("BIO_new_mem_buf failed: " + OpensslError());
+  }
+  StructGuard<EVP_PKEY> pkey(PEM_read_bio_PrivateKey(bio.get(), nullptr, nullptr, nullptr), EVP_PKEY_free);
+  if (pkey == nullptr) {
+    LOG_ERROR << "Could not read private key: " << OpensslError();
+    return std::string();
+  }
+  if (!scheme->FitsKey(pkey.get())) {
+    LOG_ERROR << "Private key of type " << EVP_PKEY_get0_type_name(pkey.get()) << " can't sign with method "
+              << method;
+    return std::string();
+  }
+
+  StructGuard<EVP_MD_CTX> mdctx(EVP_MD_CTX_new(), EVP_MD_CTX_free);
+  if (mdctx == nullptr) {
+    throw std::runtime_error("EVP_MD_CTX_new failed: " + OpensslError());
+  }
+  EVP_PKEY_CTX *pctx = nullptr;  // owned by mdctx
+  if (EVP_DigestSignInit_ex(mdctx.get(), &pctx, DigestName(*scheme), nullptr, nullptr, pkey.get(), nullptr) != 1 ||
+      !ConfigureContext(*scheme, pctx, true)) {
+    LOG_ERROR << "Could not initialize signing with method " << method << ": " << OpensslError();
+    return std::string();
+  }
+
+  const auto *msg = reinterpret_cast<const unsigned char *>(message.data());
+  size_t sig_len = 0;
+  if (EVP_DigestSign(mdctx.get(), nullptr, &sig_len, msg, message.size()) != 1) {
+    LOG_ERROR << "Signing with method " << method << " failed: " << OpensslError();
+    return std::string();
+  }
+  std::string signature(sig_len, '\0');
+  if (EVP_DigestSign(mdctx.get(), reinterpret_cast<unsigned char *>(&signature[0]), &sig_len, msg, message.size()) !=
+      1) {
+    LOG_ERROR << "Signing with method " << method << " failed: " << OpensslError();
+    return std::string();
+  }
+  signature.resize(sig_len);
+  return signature;
 }
 
 TufPublicKey::TufPublicKey(std::shared_ptr<EVP_PKEY> pkey) : pkey_(std::move(pkey)) {
@@ -203,8 +297,7 @@ TufPublicKey::VerifyResult TufPublicKey::Verify(const std::string &method, const
   }
 
   EVP_PKEY *pkey = pkey_.get();
-  if (EVP_PKEY_is_a(pkey, scheme->key_algorithm.c_str()) != 1 || !HasGroup(pkey, scheme->group) ||
-      (scheme->min_bits > 0 && EVP_PKEY_get_bits(pkey) < scheme->min_bits)) {
+  if (!scheme->FitsKey(pkey)) {
     return VerifyResult::kMethodKeyMismatch;
   }
 
@@ -222,19 +315,10 @@ TufPublicKey::VerifyResult TufPublicKey::Verify(const std::string &method, const
 
   // The EVP_PKEY_CTX is owned by mdctx.
   EVP_PKEY_CTX *pctx = nullptr;
-  const char *digest = scheme->digest.empty() ? nullptr : scheme->digest.c_str();
-  if (EVP_DigestVerifyInit_ex(mdctx.get(), &pctx, digest, nullptr, nullptr, pkey, nullptr) != 1) {
+  if (EVP_DigestVerifyInit_ex(mdctx.get(), &pctx, DigestName(*scheme), nullptr, nullptr, pkey, nullptr) != 1 ||
+      !ConfigureContext(*scheme, pctx, false)) {
     LOG_WARNING << "Could not initialize verification for method " << method << ": " << OpensslError();
     return VerifyResult::kInvalid;
-  }
-
-  if (scheme->rsa_pss) {
-    if (EVP_PKEY_CTX_set_rsa_padding(pctx, RSA_PKCS1_PSS_PADDING) != 1 ||
-        EVP_PKEY_CTX_set_rsa_mgf1_md_name(pctx, scheme->digest.c_str(), nullptr) != 1 ||
-        EVP_PKEY_CTX_set_rsa_pss_saltlen(pctx, RSA_PSS_SALTLEN_AUTO) != 1) {
-      LOG_WARNING << "Could not configure RSA-PSS: " << OpensslError();
-      return VerifyResult::kInvalid;
-    }
   }
 
   const int rc = EVP_DigestVerify(mdctx.get(), reinterpret_cast<const unsigned char *>(signature.data()),

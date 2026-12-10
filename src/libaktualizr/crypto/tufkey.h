@@ -7,6 +7,8 @@
 #include <optional>
 #include <string>
 
+#include "libaktualizr/types.h"
+
 /**
  * How signatures of one TUF "method" are verified.
  *
@@ -25,7 +27,22 @@ struct SignatureScheme {
 
   /** Look up the scheme for a TUF signature method (case-insensitive). Returns nullopt if unsupported. */
   static std::optional<SignatureScheme> ForMethod(const std::string &method);
+
+  /** Whether keys of this algorithm, curve and size can be used with the scheme. */
+  bool FitsKey(EVP_PKEY *pkey) const;
 };
+
+/** The KeyType of an OpenSSL key, kUnknown if it can't be represented. */
+KeyType KeyTypeOf(EVP_PKEY *pkey);
+
+/** The KeyType of a PEM SubjectPublicKeyInfo, kUnknown if it can't be parsed. */
+KeyType KeyTypeOfPem(const std::string &public_key_pem);
+
+/**
+ * Sign message with a PEM private key, using the given TUF method (same schemes as TufPublicKey::Verify).
+ * Returns the raw signature, or an empty string on failure.
+ */
+std::string TufSign(const std::string &method, const std::string &private_key_pem, const std::string &message);
 
 /**
  * A public key from TUF/Uptane metadata (root or delegations), parsed once.
@@ -51,6 +68,9 @@ class TufPublicKey {
 
   /** Lowercase hex SHA-256 of Der(), see docs/adr/0001 in the workspace. */
   std::string KeyId() const;
+
+  /** The key's type, as it would be configured for a device key. */
+  KeyType Type() const { return KeyTypeOf(pkey_.get()); }
 
   bool operator==(const TufPublicKey &rhs) const { return der_ == rhs.der_; }
   bool operator!=(const TufPublicKey &rhs) const { return !(*this == rhs); }

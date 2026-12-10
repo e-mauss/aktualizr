@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include <json/json.h>
@@ -13,6 +14,7 @@
 
 #include "crypto/crypto.h"
 #include "crypto/p11engine.h"
+#include "crypto/tufkey.h"
 #include "utilities/utils.h"
 
 #ifdef BUILD_P11
@@ -264,37 +266,55 @@ TEST(crypto, ParseP12Fail) {
   EXPECT_EQ(result, false);
 }
 
-/* Generate RSA 2048 key pairs. */
-TEST(crypto, generateRSA2048KeyPair) {
-  std::string public_key;
-  std::string private_key;
-  EXPECT_TRUE(Crypto::generateRSAKeyPair(KeyType::kRSA2048, &public_key, &private_key));
-  EXPECT_NE(public_key.size(), 0);
-  EXPECT_NE(private_key.size(), 0);
+/* Key pairs of every supported type are PEM, can sign, and the signature verifies with the method the server
+ * expects for the type. */
+TEST(crypto, generateSignVerifyEachKeyType) {
+  for (const std::string name : {"ED25519", "RSA2048", "RSA4096", "ECPRIME256V1", "ML-DSA-65"}) {
+    const KeyType key_type = KeyType::FromName(name);
+    if (!SignatureScheme::ForMethod(key_type.Method())) {
+      std::cout << "Skipping " << name << ": not available in this OpenSSL\n";
+      continue;
+    }
+    std::string public_key;
+    std::string private_key;
+    ASSERT_TRUE(Crypto::generateKeyPair(key_type, &public_key, &private_key)) << name;
+    EXPECT_EQ(public_key.rfind("-----BEGIN PUBLIC KEY-----", 0), 0) << name;
+    EXPECT_EQ(private_key.rfind("-----BEGIN PRIVATE KEY-----", 0), 0) << name;
+    EXPECT_EQ(Crypto::IdentifyKeyType(public_key), key_type) << name;
+
+    const std::string message = "message";
+    const std::string sig = Utils::toBase64(Crypto::Sign(key_type, nullptr, private_key, message));
+    const PublicKey pk(public_key, key_type);
+    EXPECT_TRUE(pk.VerifySignature(sig, message)) << name;
+    EXPECT_FALSE(pk.VerifySignature(sig, "other message")) << name;
+
+    const std::optional<TufPublicKey> tuf_key = TufPublicKey::Parse(key_type.TufKeytype(), public_key);
+    ASSERT_TRUE(tuf_key) << name;
+    EXPECT_EQ(tuf_key->Verify(key_type.Method(), sig, message), TufPublicKey::VerifyResult::kValid) << name;
+  }
 }
 
-/* Generate RSA 4096 key pairs. */
-TEST(crypto, generateRSA4096KeyPair) {
+/* Key types that OpenSSL can't use for signatures are rejected. */
+TEST(crypto, generateKeyPairUnsupported) {
   std::string public_key;
   std::string private_key;
-  EXPECT_TRUE(Crypto::generateRSAKeyPair(KeyType::kRSA4096, &public_key, &private_key));
-  EXPECT_NE(public_key.size(), 0);
-  EXPECT_NE(private_key.size(), 0);
+  EXPECT_FALSE(Crypto::generateKeyPair(KeyType::FromName("NO-SUCH-ALGORITHM"), &public_key, &private_key));
+  EXPECT_FALSE(Crypto::generateKeyPair(KeyType::FromName("X25519"), &public_key, &private_key));
+  EXPECT_FALSE(Crypto::generateKeyPair(KeyType::kUnknown, &public_key, &private_key));
 }
 
-/* Generate ED25519 key pairs. */
-TEST(crypto, generateED25519KeyPair) {
+/* A key that doesn't match its declared type is refused. */
+TEST(crypto, publicKeyTypeMismatch) {
   std::string public_key;
   std::string private_key;
-  EXPECT_TRUE(Crypto::generateEDKeyPair(&public_key, &private_key));
-  EXPECT_NE(public_key.size(), 0);
-  EXPECT_NE(private_key.size(), 0);
+  ASSERT_TRUE(Crypto::generateKeyPair(KeyType::kED25519, &public_key, &private_key));
+  EXPECT_THROW(PublicKey(public_key, KeyType::kRSA2048), std::logic_error);
 }
 
 TEST(crypto, roundTripViaJson) {
   std::string public_key;
   std::string private_key;
-  EXPECT_TRUE(Crypto::generateRSAKeyPair(KeyType::kRSA2048, &public_key, &private_key));
+  EXPECT_TRUE(Crypto::generateKeyPair(KeyType::kRSA2048, &public_key, &private_key));
   PublicKey pk1{public_key, KeyType::kRSA2048};
   Json::Value json{pk1.ToUptane()};
   PublicKey pk2(json);
@@ -304,7 +324,8 @@ TEST(crypto, roundTripViaJson) {
 TEST(crypto, publicKeyId) {
   std::string public_key = "BB9FFA4DCF35A89F6F40C5FA67998DD38B64A8459598CF3DA93853388FDAC760";
   PublicKey pk{public_key, KeyType::kED25519};
-  EXPECT_EQ(pk.KeyId(), "a6d0f6b52ae833175dd7724899507709231723037845715c7677670e0195f850");
+  // SHA-256 of the DER SubjectPublicKeyInfo (302a300506032b6570032100 || key), see ADR 0001.
+  EXPECT_EQ(pk.KeyId(), "6b9ebff969dcc10ff040c0d3990c4626798c8633677d2885d07a795c94ff12fe");
 }
 
 TEST(crypto, parseBadPublicKeyJson) {

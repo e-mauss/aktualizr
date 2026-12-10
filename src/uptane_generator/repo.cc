@@ -91,13 +91,10 @@ Json::Value Repo::signTuf(const KeyPair &key, const Json::Value &json) {
   std::string b64sig = Utils::toBase64(
       Crypto::Sign(key.public_key.Type(), nullptr, key.private_key, Utils::jsonToCanonicalStr(json_to_sign)));
   Json::Value signature;
-  if (key.public_key.Type().IsRsa()) {
-    signature["method"] = "rsassa-pss";
-  } else if (key.public_key.Type() == KeyType::kED25519) {
-    signature["method"] = "ed25519";
-  } else {
+  if (!key.public_key.Type().IsKnown()) {
     throw std::runtime_error("Unknown key type");
   }
+  signature["method"] = key.public_key.Type().Method();
   signature["sig"] = b64sig;
   signature["keyid"] = key.public_key.KeyId();
 

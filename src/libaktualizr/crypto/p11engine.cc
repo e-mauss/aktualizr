@@ -242,7 +242,7 @@ bool P11Engine::generateUptaneKeyPair(const std::string& uptane_key_id) {
   // worked the same way in version <= 0.4.7 but tries to generate the
   // RSA key directly on the HSM from 0.4.8. As it would not work reliably
   // with openssl 1.1, we reimplemented it here.
-  StructGuard<EVP_PKEY> pkey = Crypto::generateRSAKeyPairEVP(KeyType::kRSA2048);
+  StructGuard<EVP_PKEY> pkey = Crypto::generateKeyPairEVP(KeyType::kRSA2048);
   if (pkey == nullptr) {
     LOG_ERROR << "Error generating keypair on the device:" << ERR_error_string(ERR_get_error(), nullptr);
     return false;

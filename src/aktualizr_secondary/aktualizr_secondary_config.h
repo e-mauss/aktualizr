@@ -28,7 +28,7 @@ struct AktualizrSecondaryUptaneConfig {
   std::string ecu_serial;
   std::string ecu_hardware_id;
   CryptoSource key_source{CryptoSource::kFile};
-  KeyType key_type{KeyType::kRSA2048};
+  KeyType key_type{KeyType::kED25519};
   bool force_install_completion{false};
   VerificationType verification_type{VerificationType::kFull};
 

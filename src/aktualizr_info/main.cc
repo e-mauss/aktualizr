@@ -5,6 +5,7 @@
 #include <boost/filesystem.hpp>
 #include <boost/program_options.hpp>
 
+#include "crypto/crypto.h"
 #include "libaktualizr/packagemanagerfactory.h"
 
 #include "aktualizr_info_config.h"
@@ -212,7 +213,7 @@ int main(int argc, char **argv) {
         std::cout << "Failed to load Primary ECU keys!" << std::endl;
       } else {
         // TODO: probably won't work with p11.
-        PublicKey pubkey(pub, config.uptane.key_type);
+        PublicKey pubkey(pub, Crypto::IdentifyKeyType(pub));
         std::cout << "Public key ID: " << pubkey.KeyId() << std::endl;
         std::cout << "Public key:" << std::endl << pub << std::endl;
         std::cout << "Private key:" << std::endl << priv << std::endl;
@@ -225,7 +226,7 @@ int main(int argc, char **argv) {
         std::cout << "Failed to load Primary ECU keys!" << std::endl;
       } else {
         // TODO: probably won't work with p11.
-        PublicKey pubkey(pub, config.uptane.key_type);
+        PublicKey pubkey(pub, Crypto::IdentifyKeyType(pub));
         std::cout << pubkey.KeyId() << std::endl;
         cmd_trigger = true;
       }
