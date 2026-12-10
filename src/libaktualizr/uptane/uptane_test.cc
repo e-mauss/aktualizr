@@ -14,7 +14,9 @@
 #include "json/json.h"
 
 #include "crypto/crypto.h"
+#include "crypto/keymanager.h"
 #include "crypto/p11engine.h"
+#include "crypto/tufkey.h"
 #include "httpfake.h"
 #include "libaktualizr/secondaryinterface.h"
 #include "primary/provisioner.h"
@@ -56,6 +58,44 @@ TEST(Uptane, Verify) {
 }
 
 /* Throw an exception if Root metadata is unsigned. */
+/* ECU manifests are signed with the method of the ECU key's type, and verified with the method they name. */
+TEST(Uptane, ManifestSignatureMethod) {
+  for (const std::string name : {"ED25519", "RSA2048", "ML-DSA-65"}) {
+    const KeyType key_type = KeyType::FromName(name);
+    if (!SignatureScheme::ForMethod(key_type.Method())) {
+      std::cout << "Skipping " << name << ": not available in this OpenSSL\n";
+      continue;
+    }
+    TemporaryDirectory temp_dir;
+    Config config;
+    config.storage.path = temp_dir.Path();
+    config.uptane.key_type = key_type;
+    auto storage = INvStorage::newStorage(config.storage);
+    auto keys = std::make_shared<KeyManager>(storage, config.keymanagerConfig());
+    keys->generateUptaneKeyPair();
+    const PublicKey pub_key = keys->UptanePublicKey();
+    ASSERT_EQ(pub_key.Type(), key_type);
+
+    Json::Value body;
+    body["ecu_serial"] = "secondary";
+    Uptane::Manifest manifest = keys->signTuf(body);
+    EXPECT_EQ(manifest["signatures"][0]["method"].asString(), key_type.Method());
+    EXPECT_EQ(manifest["signatures"][0]["keyid"].asString(), pub_key.KeyId());
+    EXPECT_TRUE(manifest.verifySignature(pub_key)) << name;
+
+    // A method that doesn't fit the key, or that is unknown, fails even if the signature bytes are right.
+    Uptane::Manifest wrong_method = manifest;
+    wrong_method["signatures"][0]["method"] = key_type == KeyType::kED25519 ? "rsassa-pss-sha256" : "ed25519";
+    EXPECT_FALSE(wrong_method.verifySignature(pub_key)) << name;
+    wrong_method["signatures"][0]["method"] = "no-such-method";
+    EXPECT_FALSE(wrong_method.verifySignature(pub_key)) << name;
+
+    Uptane::Manifest tampered = manifest;
+    tampered["signed"]["ecu_serial"] = "other";
+    EXPECT_FALSE(tampered.verifySignature(pub_key)) << name;
+  }
+}
+
 TEST(Uptane, VerifyDataBad) {
   TemporaryDirectory temp_dir;
   auto http = std::make_shared<HttpFake>(temp_dir.Path());

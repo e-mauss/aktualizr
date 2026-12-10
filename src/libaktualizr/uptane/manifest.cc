@@ -1,8 +1,11 @@
 #include "manifest.h"
 
+#include <optional>
+
 #include <boost/algorithm/string/case_conv.hpp>
 
 #include "crypto/keymanager.h"
+#include "crypto/tufkey.h"
 #include "logging/logging.h"
 
 namespace Uptane {
@@ -49,7 +52,37 @@ bool Manifest::verifySignature(const PublicKey &pub_key) const {
     return false;
   }
 
-  return pub_key.VerifySignature(signature(), signedBody());
+  // Verify with the method the signature names, under the same rules as metadata signatures: it has to be supported
+  // and fit the ECU's key.
+  std::string method;
+  try {
+    method = (*this)["signatures"][0]["method"].asString();
+  } catch (const std::exception &ex) {
+    LOG_ERROR << "Unable to parse manifest: " << ex.what();
+    return false;
+  }
+  if (!pub_key.Type().IsKnown()) {
+    LOG_ERROR << "Can't verify manifest: unknown ECU key type";
+    return false;
+  }
+  const std::optional<TufPublicKey> key = TufPublicKey::Parse(pub_key.Type().TufKeytype(), pub_key.Value());
+  if (!key) {
+    LOG_ERROR << "Can't verify manifest: unusable ECU key";
+    return false;
+  }
+  switch (key->Verify(method, signature(), signedBody())) {
+    case TufPublicKey::VerifyResult::kValid:
+      return true;
+    case TufPublicKey::VerifyResult::kUnsupportedMethod:
+      LOG_ERROR << "Manifest signature method " << method << " is not supported";
+      return false;
+    case TufPublicKey::VerifyResult::kMethodKeyMismatch:
+      LOG_ERROR << "Manifest signature method " << method << " does not fit the ECU key of type " << pub_key.Type();
+      return false;
+    case TufPublicKey::VerifyResult::kInvalid:
+    default:
+      return false;
+  }
 }
 
 Manifest ManifestIssuer::sign(const Manifest &manifest, const std::string &report_counter) const {
