@@ -1,7 +1,9 @@
 set(SOURCES crypto.cc
+            tufkey.cc
             keymanager.cc)
 
 set(HEADERS crypto.h
+            tufkey.h
             keymanager.h
             openssl_compat.h)
 
@@ -28,8 +30,9 @@ endif(BUILD_P11)
 add_aktualizr_test(NAME crypto SOURCES crypto_test.cc PROJECT_WORKING_DIRECTORY)
 add_aktualizr_test(NAME hash SOURCES hash_test.cc PROJECT_WORKING_DIRECTORY)
 add_aktualizr_test(NAME keymanager SOURCES keymanager_test.cc PROJECT_WORKING_DIRECTORY)
+add_aktualizr_test(NAME tufkey SOURCES tufkey_test.cc PROJECT_WORKING_DIRECTORY)
 set_property(SOURCE crypto_test.cc keymanager_test.cc PROPERTY COMPILE_DEFINITIONS TEST_PKCS11_MODULE_PATH="${TEST_PKCS11_MODULE_PATH}")
 
-set_tests_properties(test_crypto test_hash test_keymanager PROPERTIES LABELS "crypto")
+set_tests_properties(test_crypto test_hash test_keymanager test_tufkey PROPERTIES LABELS "crypto")
 
 aktualizr_source_file_checks(p11engine.cc p11engine_dummy.cc p11engine.h ${TEST_SOURCES})
